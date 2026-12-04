@@ -18,7 +18,8 @@
     Use app registration with certificate to connect to Azure
 
 .PARAMETER IgnoreExistingSession
-    Ignore existing Azure context and connect to Azure
+    Ignore existing Azure context and connect to Azure. An existing context is also replaced when it does not
+    match the explicitly requested authentication (e.g. a different ClientId/TenantId, or not a managed identity).
 
 .OUTPUTS
     None
@@ -62,11 +63,25 @@ Function Connect-SCEPmanAzAccount {
     $Context = Get-AzContext
 
     If($Context) {
+        # An existing session is only reused if it matches the explicitly requested identity
+        $ContextMatches = switch ($PSCmdlet.ParameterSetName) {
+            { $_ -in 'AppRegistrationSecret', 'AppRegistrationCertificate' } {
+                $Context.Account.Id -eq $ClientId -and $Context.Tenant.Id -eq $TenantId
+            }
+            'Identity'   { $Context.Account.Type -eq 'ManagedService' }
+            'DeviceCode' { $Context.Account.Type -eq 'User' }
+            default      { $true }
+        }
+
         If($IgnoreExistingSession) {
             Write-Verbose "$($MyInvocation.MyCommand): Found existing Azure context. Ignoring existing session"
             Disconnect-AzAccount -Scope Process | Out-Null
-        } else {
-            Write-Verbose "Connect-SCEPmanAzAccount: Found existing Azure context. Using existing session"
+        } ElseIf (-not $ContextMatches) {
+            Write-Verbose "$($MyInvocation.MyCommand): Existing Azure context ($($Context.Account.Id)) does not match the requested authentication ($($PSCmdlet.ParameterSetName)). Reconnecting"
+            Disconnect-AzAccount -Scope Process | Out-Null
+        } Else {
+            Write-Verbose "$($MyInvocation.MyCommand): Found existing Azure context. Using existing session"
+            $WarningPreference = $WarningPreferenceBackup
             Return
         }
     }

@@ -7,6 +7,9 @@
 
 .PARAMETER Url
     The URL of the SCEPman service.
+    Not available together with -Certificate, -CertificateBySubject or -CertificateFromFile: for renewals the URL is
+    taken from the Authority Information Access (AIA) extension of the certificate, so the request always reaches
+    the issuing SCEPman instance.
 
 .PARAMETER ResourceUrl
     The URL of the SCEPman service. If not provided, the function will try to find the Enterprise Application for the URL.
@@ -16,7 +19,8 @@
     Note: -SubjectFromUserContext and -SaveToKeyVault still require a live Azure context even when a token is supplied.
 
 .PARAMETER IgnoreExistingSession
-    Ignore existing Azure session.
+    Ignore existing Azure session. An existing session is also replaced automatically when it does not match the
+    explicitly requested authentication (e.g. -ClientId/-TenantId of a different principal, or -Identity).
 
 .PARAMETER DeviceCode
     Use device code authentication.
@@ -461,6 +465,7 @@ Function New-SCEPmanCertificate {
                 If ($PSVersionTable.PSVersion.Major -lt 7) {
                     $Pkcs12 | Set-Content -Path "$SaveToFolder\$($NewCertificate.Subject).pfx" -Encoding Byte
                 } Else {
+                    Initialize-RestrictedFile -FilePath "$SaveToFolder\$($NewCertificate.Subject).pfx"
                     $Pkcs12 | Set-Content -Path "$SaveToFolder\$($NewCertificate.Subject).pfx" -AsByteStream
                 }
 

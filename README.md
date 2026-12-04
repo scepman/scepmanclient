@@ -83,6 +83,8 @@ New-SCEPmanCertificate -CertificateFromFile '~/certs/myCert.pem' -KeyFromFile '~
 
 When using an encrypted private key you will asked for the password. You can also directly pass the keys password using the `PlainTextPassword` parameter.
 
+For all renewal variants (`Certificate`, `CertificateBySubject`, `CertificateFromFile`) the SCEPman URL is read from the certificate's AIA extension, so `-Url` cannot be specified.
+
 ### Using SCEPman with a Azure Web Application Firewall
 With SSL Profiles enabled, the WAF will terminate the TLS connections. This will in turn break certificate renewals using EST as the procedure relies on mTLS for authentication. In this case the `UseSCEPRenewal` parameter can be used to instead perform a certificate renewal complying with the SCEP protocol.
 

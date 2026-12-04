@@ -158,22 +158,10 @@ Function Find-SCEPmanCertificate {
             Return $Response
 
         } catch {
-            $StatusCode = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { $null }
-            $RawErrorBody = $_.ErrorDetails.Message
-
-            $ApiErrorCode = $null
-            $ApiErrorMessage = $null
-
-            if ($RawErrorBody) {
-                try {
-                    $ParsedError = $RawErrorBody | ConvertFrom-Json
-                    $ApiErrorCode = $ParsedError.ErrorCode
-                    $ApiErrorMessage = $ParsedError.ErrorMessage
-                }
-                catch {
-                    $ApiErrorMessage = $RawErrorBody
-                }
-            }
+            $ApiError = Get-SCEPmanApiError -ErrorRecord $_
+            $StatusCode = $ApiError.StatusCode
+            $ApiErrorCode = $ApiError.ApiErrorCode
+            $ApiErrorMessage = $ApiError.ApiErrorMessage
 
             Write-Verbose "$($MyInvocation.MyCommand): Failed to search certificates. Status code: $StatusCode. ApiErrorCode: $ApiErrorCode. ApiErrorMessage: $ApiErrorMessage"
 
@@ -187,7 +175,7 @@ Function Find-SCEPmanCertificate {
                         404 { throw "$($MyInvocation.MyCommand): Endpoint not found. Verify the URL and that the manage API endpoint exists." }
                         409 { throw "$($MyInvocation.MyCommand): Conflict. $(if ($ApiErrorMessage) { $ApiErrorMessage } else { 'Request could not be completed.' })" }
                         500 { throw "$($MyInvocation.MyCommand): Server error while searching certificates. $ApiErrorMessage" }
-                        default { throw $_ }
+                        default { throw "$($MyInvocation.MyCommand): Failed to search certificates. $($ApiError.Detail)" }
                     }
                 }
             }
