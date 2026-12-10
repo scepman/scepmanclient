@@ -287,6 +287,15 @@ Function New-SCEPmanCertificate {
                 $Password = Read-Host -Prompt "Enter password for private key" -AsSecureString
                 $Certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromEncryptedPem($PEM, $Key, ($Password | ConvertFrom-SecureString -AsPlainText))
             }
+
+            If ($IsWindows) {
+                # Keys loaded from PEM are ephemeral, which SChannel cannot use for TLS client authentication.
+                # A PFX round trip gives the certificate a key that SChannel can use for the EST mTLS request.
+                Write-Verbose "$($MyInvocation.MyCommand): Re-importing certificate through PFX so its key can be used for TLS client authentication"
+                $Certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+                    $Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12)
+                )
+            }
         }
 
         If($PSCmdlet.ParameterSetName -eq 'AzAuth') {
@@ -318,7 +327,7 @@ Function New-SCEPmanCertificate {
             $Url = Get-AppServiceUrlFromCertificate -Certificate $Certificate
 
             $PrivateKey = If($PSCmdlet.ParameterSetName -eq 'CertAuthFromFile') {
-                $Certificate.PrivateKey
+                Get-CertificatePrivateKey -Certificate $Certificate
             } Else {
                 New-PrivateKeyFromCertificate -Certificate $Certificate
             }
