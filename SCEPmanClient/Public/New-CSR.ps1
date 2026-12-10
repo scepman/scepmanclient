@@ -24,7 +24,7 @@
     The private key to use for the certificate request.
 
 .PARAMETER HashingAlgorithm
-    The hashing algorithm to use for the certificate request.
+    The hashing algorithm to use for the certificate request. Defaults to SHA256 for RSA keys. For ECDSA keys the default matches the curve: SHA256 for P-256, SHA384 for P-384 and SHA512 for P-521.
 
 .PARAMETER IPAddress
     The IP addresses to add to the Subject Alternative Name extension.
@@ -109,6 +109,17 @@ Function New-CSR {
     )
 
     Write-Verbose "$($MyInvocation.MyCommand): Creating certificate request for $Subject"
+
+    # For ECDSA, match the hash strength to the curve unless a hash was explicitly requested (RFC 5480 section 4)
+    If (-not $PSBoundParameters.ContainsKey('HashingAlgorithm') -and $PrivateKey.SignatureAlgorithm -eq 'ECDSA') {
+        $HashingAlgorithm = switch ($PrivateKey.KeySize) {
+            { $_ -gt 384 } { 'SHA512'; break }
+            { $_ -gt 256 } { 'SHA384'; break }
+            default        { 'SHA256' }
+        }
+        Write-Verbose "$($MyInvocation.MyCommand): Using $HashingAlgorithm for $($PrivateKey.KeySize)-bit ECDSA key"
+    }
+
     If ($PrivateKey.SignatureAlgorithm -in ('RSA', 'http://www.w3.org/2000/09/xmldsig#rsa-sha1')) {
         $UsedAlgorithm = 'RSA'
         $Request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new($Subject, $PrivateKey, [System.Security.Cryptography.HashAlgorithmName]::$HashingAlgorithm, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)

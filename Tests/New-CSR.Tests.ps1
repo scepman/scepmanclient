@@ -24,4 +24,18 @@ Describe "New-CSR" {
         $KeyUsageExtension | Should -Not -BeNullOrEmpty
         $KeyUsageExtension.KeyUsages | Should -BeExactly 'KeyEncipherment, DigitalSignature'
     }
+
+    It "should match the hash algorithm to the ECDSA curve (<KeySize> -> <Hash>)" -ForEach @(
+        @{ KeySize = 256; Hash = 'SHA256' }
+        @{ KeySize = 384; Hash = 'SHA384' }
+        @{ KeySize = 521; Hash = 'SHA512' }
+    ) {
+        $Request = New-CSR -PrivateKey (New-PrivateKey -Algorithm ECDSA -KeySize $KeySize) -Subject "CN=Test" -Raw
+        $Request.HashAlgorithm.Name | Should -Be $Hash
+    }
+
+    It "should honour an explicit hash algorithm for ECDSA keys" {
+        $Request = New-CSR -PrivateKey (New-PrivateKey -Algorithm ECDSA -KeySize 384) -Subject "CN=Test" -HashingAlgorithm SHA256 -Raw
+        $Request.HashAlgorithm.Name | Should -Be 'SHA256'
+    }
 }
