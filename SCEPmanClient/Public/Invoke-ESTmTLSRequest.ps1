@@ -93,43 +93,60 @@ Function Invoke-ESTmTLSRequest {
 
     $Uri = Join-UrlPath -Url $Url -Endpoint $Endpoint
 
-    $requestmessage = [System.Net.Http.HttpRequestMessage]::new()
-    $requestmessage.Content = [System.Net.Http.StringContent]::new(
-        $Request,
-        [System.Text.Encoding]::UTF8,"application/pkcs10"
-    )
-    $requestmessage.Content.Headers.ContentType = "application/pkcs10"
-    $requestmessage.Method = 'POST'
-    $requestmessage.RequestUri = $Uri
-
-    $client = New-Object System.Net.Http.HttpClient($handler)
-    Write-Verbose "$($MyInvocation.MyCommand): Sending EST request to $Uri"
+    $client = $null
+    $requestmessage = $null
+    $httpResponseMessage = $null
 
     try {
-        $httpResponseMessage = $client.SendAsync($requestmessage).GetAwaiter().GetResult()
-    }
-    catch {
-        # dump details of the exception, including InnerException
-        $ex = $_.Exception
-        Write-Error "$($MyInvocation.MyCommand): $($ex.GetType()): $($ex.Message)"
-        while ($ex.InnerException) {
-            $ex = $ex.InnerException
-            Write-Error "$($MyInvocation.MyCommand): $($ex.GetType()): $($ex.Message)"
+        $requestmessage = [System.Net.Http.HttpRequestMessage]::new()
+        $requestmessage.Content = [System.Net.Http.StringContent]::new(
+            $Request,
+            [System.Text.Encoding]::UTF8,"application/pkcs10"
+        )
+        $requestmessage.Content.Headers.ContentType = "application/pkcs10"
+        $requestmessage.Method = 'POST'
+        $requestmessage.RequestUri = $Uri
+
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        Write-Verbose "$($MyInvocation.MyCommand): Sending EST request to $Uri"
+
+        try {
+            $httpResponseMessage = $client.SendAsync($requestmessage).GetAwaiter().GetResult()
+        }
+        catch {
+            # Connection and TLS errors carry the actual cause in the inner exceptions (e.g. a Win32Exception from SChannel)
+            $ExceptionChain = @()
+            $ex = $_.Exception
+            while ($ex) {
+                $ExceptionChain += "$($ex.GetType().Name): $($ex.Message)"
+                $ex = $ex.InnerException
+            }
+            throw "$($MyInvocation.MyCommand): EST request to $Uri failed without an HTTP response. $($ExceptionChain -join ' -> ')"
+        }
+
+        $Response = $httpResponseMessage.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+
+        If ($httpResponseMessage.StatusCode -ne [System.Net.HttpStatusCode]::OK) {
+            $StatusCode = "$([int]$httpResponseMessage.StatusCode) ($($httpResponseMessage.StatusCode))"
+            $ErrorMessage = "$($MyInvocation.MyCommand): Failed to renew certificate. Status code: $StatusCode"
+            If ($httpResponseMessage.StatusCode -eq [System.Net.HttpStatusCode]::InternalServerError) {
+                $ErrorMessage += " - Check if certificate renewals are allowed on this endpoint and check application logs"
+            }
+            If (-not [String]::IsNullOrWhiteSpace($Response)) {
+                $ErrorMessage += ". Response: $($Response.Trim())"
+            }
+            throw $ErrorMessage
         }
     }
-    If ($httpResponseMessage.StatusCode -eq 'InternalServerError') {
-        throw "$($MyInvocation.MyCommand): Failed to renew certificate. Status code: $($httpResponseMessage.StatusCode) - Check if certificate renewals are allowed on this endpoint and check application logs"
-    } ElseIf ($httpResponseMessage.StatusCode -ne [System.Net.HttpStatusCode]::OK) {
-        throw "$($MyInvocation.MyCommand): Failed to renew certificate. Status code: $($httpResponseMessage.StatusCode)"
+    finally {
+        If ($httpResponseMessage) { $httpResponseMessage.Dispose() }
+        If ($requestmessage) { $requestmessage.Dispose() }
+        If ($client) { $client.Dispose() }
+        $handler.Dispose()
     }
-
-    $Response =  $httpResponseMessage.Content.ReadAsStringAsync().Result
-    $client.Dispose()
-    $handler.Dispose()
 
     $CertificateCollection = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
     $DERCertificate = [System.Convert]::FromBase64String($Response)
     $CertificateCollection.Import($DERCertificate)
-
     Return $CertificateCollection
 }

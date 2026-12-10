@@ -3,7 +3,7 @@ BeforeAll {
 
     Import-Module "$ModuleRoot\SCEPmanClient.psm1" -Force
 
-    Function New-TestCertificate {
+    Function Get-TestCertificate {
         Param([String]$Algorithm, [Int]$KeySize)
 
         If ($Algorithm -eq 'RSA') {
@@ -41,7 +41,7 @@ Describe "Renewal key handling" -ForEach @(
     @{ Algorithm = 'ECDSA'; KeySize = 384 }
 ) {
     BeforeAll {
-        $script:Test = New-TestCertificate -Algorithm $Algorithm -KeySize $KeySize
+        $script:Test = Get-TestCertificate -Algorithm $Algorithm -KeySize $KeySize
     }
 
     It "Get-CertificatePrivateKey returns the <Algorithm> <KeySize> key" {
@@ -87,7 +87,6 @@ Describe "Renewal key handling" -ForEach @(
 
         Mock Get-AppServiceUrlFromCertificate { 'https://scepman.contoso.com' } -ModuleName SCEPmanClient
         Mock Invoke-ESTmTLSRequest {
-            param($Url, $Certificate, $Request)
             $script:mTLSCertificate = $Certificate
             [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
         } -ModuleName SCEPmanClient
@@ -102,7 +101,6 @@ Describe "Renewal key handling" -ForEach @(
     It "renews <Algorithm> <KeySize> from a certificate object" {
         Mock Get-AppServiceUrlFromCertificate { 'https://scepman.contoso.com' } -ModuleName SCEPmanClient
         Mock Invoke-ESTmTLSRequest {
-            param($Url, $Certificate, $Request)
             # Issue a certificate for the key in the CSR, signed by the old certificate
             $Csr = [System.Security.Cryptography.X509Certificates.CertificateRequest]::LoadSigningRequest(
                 [System.Convert]::FromBase64String($Request), [System.Security.Cryptography.HashAlgorithmName]::SHA256,
