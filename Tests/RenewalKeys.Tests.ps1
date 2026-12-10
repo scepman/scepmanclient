@@ -62,12 +62,17 @@ Describe "Renewal key handling" -ForEach @(
         }
     }
 
-    It "New-CSRFromCertificate keeps subject and EKU for <Algorithm> <KeySize>" {
+    It "New-CSRFromCertificate keeps subject, SAN and EKU for <Algorithm> <KeySize>" {
         $Request = InModuleScope SCEPmanClient -Parameters @{ Cert = $script:Test.Certificate } {
             New-CSRFromCertificate -Certificate $Cert -PrivateKey (New-PrivateKeyFromCertificate -Certificate $Cert) -Raw
         }
 
         $Request.SubjectName.Name | Should -Be $script:Test.Certificate.Subject
+
+        $OriginalSan = $script:Test.Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }
+        $RequestSan = $Request.CertificateExtensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }
+        $RequestSan | Should -Not -BeNullOrEmpty
+        [System.Convert]::ToBase64String($RequestSan.RawData) | Should -Be ([System.Convert]::ToBase64String($OriginalSan.RawData))
 
 
         $RequestEku = $Request.CertificateExtensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' }
@@ -100,7 +105,8 @@ Describe "Renewal key handling" -ForEach @(
             param($Url, $Certificate, $Request)
             # Issue a certificate for the key in the CSR, signed by the old certificate
             $Csr = [System.Security.Cryptography.X509Certificates.CertificateRequest]::LoadSigningRequest(
-                [System.Convert]::FromBase64String($Request), [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+                [System.Convert]::FromBase64String($Request), [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+                [System.Security.Cryptography.X509Certificates.CertificateRequestLoadOptions]::UnsafeLoadCertificateExtensions)
             $Generator = If ($Certificate.PublicKey.Oid.Value -eq '1.2.840.113549.1.1.1') {
                 [System.Security.Cryptography.X509Certificates.X509SignatureGenerator]::CreateForRSA(
                     [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate),
@@ -116,5 +122,8 @@ Describe "Renewal key handling" -ForEach @(
 
         $Renewed.HasPrivateKey | Should -BeTrue
         $Renewed.Subject | Should -Be $script:Test.Certificate.Subject
+        $RenewedSan = $Renewed.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }
+        $RenewedSan | Should -Not -BeNullOrEmpty
+        $RenewedSan.Format($false) | Should -BeLike '*renewal.contoso.com*'
     }
 }

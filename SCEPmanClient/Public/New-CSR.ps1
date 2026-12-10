@@ -41,6 +41,10 @@
 .PARAMETER UPN
     The User Principal Names to add to the Subject Alternative Name extension.
 
+.PARAMETER Extension
+    Additional certificate extensions to add to the request unchanged, e.g. the Subject Alternative Name extension of a certificate that is being renewed.
+    Do not combine an extension with parameters that create the same extension (e.g. a Subject Alternative Name extension together with -DNSName).
+
 .PARAMETER ValidityPeriod
     The validity period of the certificate request.
 
@@ -98,6 +102,8 @@ Function New-CSR {
         [String[]]$Email,
         [String[]]$URI,
         [String[]]$UPN,
+
+        [System.Security.Cryptography.X509Certificates.X509Extension[]]$Extension,
 
         [ValidityPeriod]$ValidityPeriod = [ValidityPeriod]::Days,
         [Int]$ValidityPeriodUnits,
@@ -218,6 +224,13 @@ Function New-CSR {
         $SANExtension = $SANBuilder.Build()
         $Request.CertificateExtensions.Add($SANExtension)
 
+    }
+
+    If ($Extension) {
+        $Extension | ForEach-Object {
+            Write-Verbose "$($MyInvocation.MyCommand): Adding extension $($_.Oid.Value) ($($_.Oid.FriendlyName))"
+            $Request.CertificateExtensions.Add($_)
+        }
     }
 
     If (($PSVersionTable.PSEdition -ne 'Core') -and $ValidityPeriodUnits) {
