@@ -41,9 +41,11 @@
 
 .PARAMETER CertificateFromFile
     The path to the certificate file to use for authentication.
+    The renewal request is signed with the existing private key from KeyFromFile, so the renewed certificate uses the same key.
+    With -Certificate and -CertificateBySubject, a new key with the same algorithm and size is generated instead.
 
 .PARAMETER KeyFromFile
-    The path to the private key file to use for authentication.
+    The path to the private key file to use for authentication. This key is reused for the renewed certificate.
 
 .PARAMETER Csr
     An already prepared Csr that should be sent to the EST server.

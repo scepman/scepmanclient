@@ -56,6 +56,12 @@ New-SCEPmanCertificate @Parameters
 ## Authenticate using certificates
 Once a certificate has been issued using an authenticated context we can use it to renew it without providing any context again.
 
+The renewal request keeps the subject, Subject Alternative Names and extended key usages of the existing certificate. The key depends on how the certificate is provided:
+- `CertificateBySubject` and `Certificate` generate a new key with the same algorithm and key size (RSA) or curve (ECDSA) as the existing one.
+- `CertificateFromFile` reuses the existing private key from `KeyFromFile`, so the key file stays valid for the renewed certificate.
+
+For ECDSA, P-256 (the default) or P-384 is recommended. Certificates with P-521 keys cannot be renewed over EST from Windows, as Windows does not support P-521 keys for TLS client authentication.
+
 ### CertificateBySubject
 *Interacting with keystores is only possible on Windows*
 

@@ -88,6 +88,7 @@ Describe "Renewal key handling" -ForEach @(
         Mock Get-AppServiceUrlFromCertificate { 'https://scepman.contoso.com' } -ModuleName SCEPmanClient
         Mock Invoke-ESTmTLSRequest {
             $script:mTLSCertificate = $Certificate
+            $script:mTLSRequest = $Request
             [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
         } -ModuleName SCEPmanClient
 
@@ -96,6 +97,12 @@ Describe "Renewal key handling" -ForEach @(
         Should -Invoke Invoke-ESTmTLSRequest -Times 1 -ModuleName SCEPmanClient
         $script:mTLSCertificate.HasPrivateKey | Should -BeTrue
         $Renewed.HasPrivateKey | Should -BeTrue
+
+        # File-based renewal reuses the existing key
+        $Csr = [System.Security.Cryptography.X509Certificates.CertificateRequest]::LoadSigningRequest(
+            [System.Convert]::FromBase64String($script:mTLSRequest), [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+        [System.Convert]::ToBase64String($Csr.PublicKey.EncodedKeyValue.RawData) |
+            Should -Be ([System.Convert]::ToBase64String($script:Test.Certificate.PublicKey.EncodedKeyValue.RawData))
     }
 
     It "renews <Algorithm> <KeySize> from a certificate object" {
