@@ -160,6 +160,22 @@
         "Regex": "failed without an HTTP response\\..*Win32Exception: The Local Security Authority cannot be contacted",
         "OnlyOn": "Windows"
       }
+    },
+    {
+      "Name": "EST renew in-memory key is rejected on Windows",
+      "Protocol": "ESTRenewal",
+      "SourceScenario": "EST arbitrary CSR using CSR.Request.Db",
+      "RenewFrom": "Object",
+      "KeepInMemoryKey": true,
+      "ExpectedError": {
+        "Regex": "exists only in memory, which Windows cannot use for TLS client authentication",
+        "OnlyOn": "Windows"
+      },
+      "Expected": {
+        "SameSANAsSource": true,
+        "KeyReused": false,
+        "MinimumRemainingDays": 1
+      }
     }
   ]
 }

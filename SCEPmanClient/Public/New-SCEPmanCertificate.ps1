@@ -35,12 +35,14 @@
 
 .PARAMETER Certificate
     The certificate to use for authentication.
+    On Windows, EST renewal needs a private key that Windows can use for TLS client authentication, such as a certificate from the certificate store or loaded from a PFX file.
+    A certificate returned directly by New-SCEPmanCertificate keeps its key only in memory and is rejected; save it with -SaveToStore first. SCEP renewal (-UseSCEPRenewal) is not affected.
 
 .PARAMETER CertificateBySubject
     The subject of the certificate to use for authentication. This parameter is used to find the certificate in the certificate store by matching the input of the parameter with the Subject property of the certificate using regex.
 
 .PARAMETER CertificateFromFile
-    The path to the certificate file to use for authentication.
+    The path to the certificate file to use for authentication. Requires PowerShell 7 or later.
     The renewal request is signed with the existing private key from KeyFromFile, so the renewed certificate uses the same key.
     With -Certificate and -CertificateBySubject, a new key with the same algorithm and size is generated instead.
 
@@ -268,6 +270,10 @@ Function New-SCEPmanCertificate {
         }
 
         If($PSCmdlet.ParameterSetName -eq 'CertAuthFromFile') {
+            If ($PSVersionTable.PSVersion.Major -lt 7) {
+                throw "$($MyInvocation.MyCommand): Renewing from -CertificateFromFile/-KeyFromFile requires PowerShell 7 or later, as Windows PowerShell cannot load PEM certificates and keys. Use -Certificate or -CertificateBySubject instead."
+            }
+
             If (-not (Test-Path $CertificateFromFile)) {
                 throw "$($MyInvocation.MyCommand): Certificate file not found: $CertificateFromFile"
             }

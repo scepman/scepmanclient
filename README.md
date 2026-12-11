@@ -58,7 +58,9 @@ Once a certificate has been issued using an authenticated context we can use it 
 
 The renewal request keeps the subject, Subject Alternative Names and extended key usages of the existing certificate. The key depends on how the certificate is provided:
 - `CertificateBySubject` and `Certificate` generate a new key with the same algorithm and key size (RSA) or curve (ECDSA) as the existing one.
-- `CertificateFromFile` reuses the existing private key from `KeyFromFile`, so the key file stays valid for the renewed certificate.
+- `CertificateFromFile` reuses the existing private key from `KeyFromFile`, so the key file stays valid for the renewed certificate. This requires PowerShell 7 or later.
+
+On Windows, EST renewal authenticates with the certificate's private key over TLS, which Windows only supports for keys from the certificate store or a PFX file. A certificate returned directly by `New-SCEPmanCertificate` keeps its key only in memory, so passing it to `-Certificate` for an EST renewal fails with an error. Save it with `-SaveToStore` (or as PFX) first. SCEP renewal and Linux are not affected.
 
 For ECDSA, P-384 is recommended and is the default when no `-KeySize` is given. Certificates with P-521 keys cannot be renewed over EST from Windows, as Windows does not support P-521 keys for TLS client authentication. Renewing them from Linux works.
 

@@ -81,7 +81,7 @@ Renewal scenarios accept `RenewFrom` to choose how the source certificate is pas
 
 | RenewFrom | Parameters used | Key of the renewed certificate |
 | --- | --- | --- |
-| `Object` (default) | `-Certificate` | New key |
+| `Object` (default) | `-Certificate`; for EST on Windows the in-memory key is first re-imported through PFX unless `KeepInMemoryKey` is `true` | New key |
 | `File` | `-CertificateFromFile` / `-KeyFromFile` (unencrypted PEM) | Existing key reused |
 | `Store` | `-CertificateBySubject` after importing into `CurrentUser\My` (Windows only, skipped elsewhere) | New key |
 

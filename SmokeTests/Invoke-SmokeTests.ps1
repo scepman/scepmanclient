@@ -542,7 +542,8 @@ function Invoke-SmokeScenario {
 
             switch ($RenewFrom) {
                 'Object' {
-                    if ($Protocol -eq 'ESTRenewal') {
+                    $KeepInMemoryKey = (Test-JsonProperty -InputObject $TestScenario -Name 'KeepInMemoryKey') -and $TestScenario.KeepInMemoryKey
+                    if ($Protocol -eq 'ESTRenewal' -and -not $KeepInMemoryKey) {
                         # The preceding in-process enrollment returns an ephemeral CNG key that Windows Schannel cannot use directly.
                         $Parameters.Certificate = ConvertTo-WindowsMtlsCertificate -Certificate $SourceCertificate
                         if (-not [Object]::ReferenceEquals($Parameters.Certificate, $SourceCertificate)) {

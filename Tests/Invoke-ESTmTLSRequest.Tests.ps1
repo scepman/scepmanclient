@@ -5,7 +5,14 @@ BeforeAll {
 
     $Key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
     $Request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=mTLS Test', $Key, 'SHA256')
-    $script:Certificate = $Request.CreateSelfSigned([DateTimeOffset]::UtcNow, [DateTimeOffset]::UtcNow.AddDays(1))
+    $script:InMemoryCertificate = $Request.CreateSelfSigned([DateTimeOffset]::UtcNow, [DateTimeOffset]::UtcNow.AddDays(1))
+
+    # Windows rejects in-memory keys for mTLS, so load the certificate through a PFX there, like a certificate from a file or the store
+    $script:Certificate = If ($IsWindows) {
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($script:InMemoryCertificate.Export('Pfx'))
+    } Else {
+        $script:InMemoryCertificate
+    }
 
     # Minimal one-shot HTTP server. Written in C# so it runs on a thread-pool thread without a PowerShell runspace,
     # and with socket timeouts so a failing test cannot hang the run.
@@ -71,6 +78,12 @@ public static class FakeEstServer
 }
 
 Describe "Invoke-ESTmTLSRequest" {
+    It "rejects a certificate whose private key exists only in memory on Windows" -Skip:(-not $IsWindows) {
+        {
+            Invoke-ESTmTLSRequest -Url "http://127.0.0.1:1" -Certificate $script:InMemoryCertificate -Request 'csr'
+        } | Should -Throw "*private key of certificate $($script:InMemoryCertificate.Thumbprint) exists only in memory*-SaveToStore*"
+    }
+
     It "reports the exception chain when no HTTP response is received" {
         $Port = Get-FreeTcpPort
 

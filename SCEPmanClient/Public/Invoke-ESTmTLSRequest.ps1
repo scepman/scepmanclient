@@ -29,6 +29,8 @@ Add-Type -TypeDefinition $csCodeSelectFirstCertificateCallback -Language CSharp
 .DESCRIPTION
     Sends a mTLS request to an EST endpoint. This function uses the HttpClientHandler in PowerShell 5 and the SocketsHttpHandler in PowerShell 7.
     The function will throw an error if the certificate does not have a private key.
+    On Windows it also throws if the private key exists only in memory (e.g. a certificate returned directly by New-SCEPmanCertificate),
+    as Windows cannot use such keys for TLS client authentication. Use a certificate from the certificate store or a PFX file instead.
 
 .PARAMETER Url
     The URL of the EST service.
@@ -66,6 +68,13 @@ Function Invoke-ESTmTLSRequest {
 
     If (-not $Certificate.HasPrivateKey) {
         throw "$($MyInvocation.MyCommand): Certificate does not have a private key"
+    }
+
+    $IsWindowsPlatform = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows
+    If ($IsWindowsPlatform -and (Test-EphemeralPrivateKey -Certificate $Certificate)) {
+        throw ("$($MyInvocation.MyCommand): The private key of certificate $($Certificate.Thumbprint) exists only in memory, which Windows cannot use for TLS client authentication. " +
+            "This is the case for a certificate returned directly by New-SCEPmanCertificate. Renew a certificate from the certificate store (-CertificateBySubject), " +
+            "save it with -SaveToStore first, or load it from a PFX file instead.")
     }
 
     if ($PSVersionTable.PSVersion.Major -lt 7) {
