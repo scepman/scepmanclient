@@ -169,12 +169,12 @@ Function Find-SCEPmanCertificate {
                 4711 { throw "$($MyInvocation.MyCommand): SCEPman Enterprise is required for the manage search API." }
                 default {
                     switch ($StatusCode) {
-                        400 { throw "$($MyInvocation.MyCommand): Bad request. Check the request parameters for errors. $ApiErrorMessage" }
-                        401 { throw "$($MyInvocation.MyCommand): Unauthorized. Authentication failed." }
-                        403 { throw "$($MyInvocation.MyCommand): Forbidden. Access denied or license revoked." }
-                        404 { throw "$($MyInvocation.MyCommand): Endpoint not found. Verify the URL and that the manage API endpoint exists." }
-                        409 { throw "$($MyInvocation.MyCommand): Conflict. $(if ($ApiErrorMessage) { $ApiErrorMessage } else { 'Request could not be completed.' })" }
-                        500 { throw "$($MyInvocation.MyCommand): Server error while searching certificates. $ApiErrorMessage" }
+                        400 { throw "$($MyInvocation.MyCommand): Bad request. Check the request parameters for errors. $($ApiError.Detail)" }
+                        401 { throw "$($MyInvocation.MyCommand): Unauthorized. Authentication failed. $($ApiError.Detail)" }
+                        403 { throw "$($MyInvocation.MyCommand): Forbidden. Access denied or license revoked. $($ApiError.Detail)" }
+                        404 { throw "$($MyInvocation.MyCommand): Endpoint not found. Verify the URL and that the manage API endpoint exists. $($ApiError.Detail)" }
+                        409 { throw "$($MyInvocation.MyCommand): Conflict. $($ApiError.Detail)" }
+                        500 { throw "$($MyInvocation.MyCommand): Server error while searching certificates. $($ApiError.Detail)" }
                         default { throw "$($MyInvocation.MyCommand): Failed to search certificates. $($ApiError.Detail)" }
                     }
                 }

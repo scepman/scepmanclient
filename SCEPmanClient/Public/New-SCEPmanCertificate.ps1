@@ -495,8 +495,7 @@ Function New-SCEPmanCertificate {
                 If ($PSVersionTable.PSVersion.Major -lt 7) {
                     $Pkcs12 | Set-Content -Path "$SaveToFolder\$($NewCertificate.Subject).pfx" -Encoding Byte
                 } Else {
-                    Initialize-RestrictedFile -FilePath "$SaveToFolder\$($NewCertificate.Subject).pfx"
-                    $Pkcs12 | Set-Content -Path "$SaveToFolder\$($NewCertificate.Subject).pfx" -AsByteStream
+                    Write-RestrictedFile -FilePath "$SaveToFolder\$($NewCertificate.Subject).pfx" -Content $Pkcs12
                 }
 
                 Write-Verbose "$($MyInvocation.MyCommand): Successfully saved Pkcs12 bundle to $SaveToFolder"
