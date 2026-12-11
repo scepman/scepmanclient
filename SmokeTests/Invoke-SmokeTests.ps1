@@ -369,12 +369,18 @@ function Export-SmokeCertificateToFile {
     $CertificatePath = Join-Path $Directory 'certificate.pem'
     $KeyPath = Join-Path $Directory 'private-key.pem'
 
-    $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
+    # The caller only cleans up after this function returns, so remove a partially written key here if the export fails
     try {
-        Set-Content -Path $CertificatePath -Value $Certificate.ExportCertificatePem() -NoNewline
-        Set-Content -Path $KeyPath -Value $PrivateKey.ExportPkcs8PrivateKeyPem() -NoNewline
-    } finally {
-        $PrivateKey.Dispose()
+        $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
+        try {
+            Set-Content -Path $CertificatePath -Value $Certificate.ExportCertificatePem() -NoNewline
+            Set-Content -Path $KeyPath -Value $PrivateKey.ExportPkcs8PrivateKeyPem() -NoNewline
+        } finally {
+            $PrivateKey.Dispose()
+        }
+    } catch {
+        Remove-Item -Path $Directory -Recurse -Force -ErrorAction SilentlyContinue
+        throw
     }
 
     return [PSCustomObject]@{ CertificatePath = $CertificatePath; KeyPath = $KeyPath }
@@ -404,15 +410,38 @@ function Add-SmokeCertificateToStore {
         [Array]::Clear($Pkcs12, 0, $Pkcs12.Length)
     }
 
+    # The PFX import has already persisted the key. If adding to the store fails, the caller never receives the
+    # certificate and cannot clean up, so delete the key container here before rethrowing.
     $Store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
-    $Store.Open('ReadWrite')
     try {
+        $Store.Open('ReadWrite')
         $Store.Add($StoreCertificate)
+    } catch {
+        Remove-SmokePersistedKey -Certificate $StoreCertificate
+        throw
     } finally {
         $Store.Dispose()
     }
 
     return $StoreCertificate
+}
+
+function Remove-SmokePersistedKey {
+    # Deletes the persisted key container of a certificate imported by this script and disposes the certificate.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only deletes the temporary key this script imported.')]
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+
+    try {
+        $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
+        if ($PrivateKey -is [System.Security.Cryptography.RSACng] -or $PrivateKey -is [System.Security.Cryptography.ECDsaCng]) {
+            $PrivateKey.Key.Delete()
+        }
+    } finally {
+        $Certificate.Dispose()
+    }
 }
 
 function Remove-SmokeCertificateFromStore {
@@ -423,19 +452,14 @@ function Remove-SmokeCertificateFromStore {
     )
 
     $Store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
-    $Store.Open('ReadWrite')
     try {
+        $Store.Open('ReadWrite')
         $Store.Remove($Certificate)
     } finally {
         $Store.Dispose()
+        # Removing the certificate does not delete its persisted key container
+        Remove-SmokePersistedKey -Certificate $Certificate
     }
-
-    # Removing the certificate does not delete its persisted key container
-    $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
-    if ($PrivateKey -is [System.Security.Cryptography.RSACng] -or $PrivateKey -is [System.Security.Cryptography.ECDsaCng]) {
-        $PrivateKey.Key.Delete()
-    }
-    $Certificate.Dispose()
 }
 
 function ConvertTo-WindowsMtlsCertificate {
