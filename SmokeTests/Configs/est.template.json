@@ -48,7 +48,117 @@
       "SourceScenario": "EST arbitrary CSR using CSR.Request.Db",
       "Expected": {
         "SubjectRegex": "CN=smoke-est\\.example\\.com",
+        "MinimumRemainingDays": 1,
+        "SameSANAsSource": true,
+        "KeyReused": false
+      }
+    },
+    {
+      "Name": "EST enroll ECDSA P-256",
+      "Protocol": "EST",
+      "Authentication": {
+        "Type": "ServicePrincipal",
+        "ClientId": "11111111-1111-1111-1111-111111111111",
+        "TenantId": "22222222-2222-2222-2222-222222222222",
+        "ClientSecret": "<client-secret>"
+      },
+      "Request": {
+        "Subject": "CN=smoke-est-p256.example.com",
+        "DNSName": [
+          "smoke-est-p256.example.com"
+        ],
+        "SignatureAlgorithm": "ECDSA",
+        "KeySize": 256,
+        "ExtendedKeyUsage": [
+          "ClientAuth"
+        ]
+      },
+      "Expected": {
+        "SubjectRegex": "CN=smoke-est-p256\\.example\\.com",
+        "KeyAlgorithm": "ECDSA",
+        "KeySize": 256,
+        "SANContains": [
+          "smoke-est-p256.example.com"
+        ],
         "MinimumRemainingDays": 1
+      }
+    },
+    {
+      "Name": "EST renew ECDSA P-256 from object",
+      "Protocol": "ESTRenewal",
+      "SourceScenario": "EST enroll ECDSA P-256",
+      "RenewFrom": "Object",
+      "Expected": {
+        "SubjectRegex": "CN=smoke-est-p256\\.example\\.com",
+        "KeyAlgorithm": "ECDSA",
+        "KeySize": 256,
+        "SameSANAsSource": true,
+        "KeyReused": false,
+        "MinimumRemainingDays": 1
+      }
+    },
+    {
+      "Name": "EST renew ECDSA P-256 from file",
+      "Protocol": "ESTRenewal",
+      "SourceScenario": "EST enroll ECDSA P-256",
+      "RenewFrom": "File",
+      "Expected": {
+        "SubjectRegex": "CN=smoke-est-p256\\.example\\.com",
+        "KeyAlgorithm": "ECDSA",
+        "KeySize": 256,
+        "SameSANAsSource": true,
+        "KeyReused": true,
+        "MinimumRemainingDays": 1
+      }
+    },
+    {
+      "Name": "EST renew ECDSA P-256 from store",
+      "Protocol": "ESTRenewal",
+      "SourceScenario": "EST enroll ECDSA P-256",
+      "RenewFrom": "Store",
+      "Expected": {
+        "SubjectRegex": "CN=smoke-est-p256\\.example\\.com",
+        "KeyAlgorithm": "ECDSA",
+        "KeySize": 256,
+        "SameSANAsSource": true,
+        "KeyReused": false,
+        "MinimumRemainingDays": 1
+      }
+    },
+    {
+      "Name": "EST enroll ECDSA P-521",
+      "Protocol": "EST",
+      "Authentication": {
+        "Type": "ServicePrincipal",
+        "ClientId": "11111111-1111-1111-1111-111111111111",
+        "TenantId": "22222222-2222-2222-2222-222222222222",
+        "ClientSecret": "<client-secret>"
+      },
+      "Request": {
+        "Subject": "CN=smoke-est-p521.example.com",
+        "DNSName": [
+          "smoke-est-p521.example.com"
+        ],
+        "SignatureAlgorithm": "ECDSA",
+        "KeySize": 521,
+        "ExtendedKeyUsage": [
+          "ClientAuth"
+        ]
+      },
+      "Expected": {
+        "KeyAlgorithm": "ECDSA",
+        "KeySize": 521,
+        "MinimumRemainingDays": 1
+      }
+    },
+    {
+      "Name": "EST renew ECDSA P-521 fails on Windows with the TLS cause",
+      "Protocol": "ESTRenewal",
+      "SourceScenario": "EST enroll ECDSA P-521",
+      "RenewFrom": "Object",
+      "ExpectedError": {
+        "Regex": "failed without an HTTP response\\..*Win32Exception: The Local Security Authority cannot be contacted",
+        "OnlyOn": "Windows"
       }
     }
   ]

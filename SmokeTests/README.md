@@ -67,7 +67,7 @@ Run selected scenarios by their exact names:
 
 Renewal scenarios reference `SourceScenario`, so the source scenario must run earlier in the same config. Include both names when filtering with `-Scenario`.
 
-Use `-StopOnFailure` to stop after the first failed scenario. Successful certificates remain only in memory and are not installed or exported.
+Use `-StopOnFailure` to stop after the first failed scenario. Successful certificates remain only in memory. File and store renewals write the source certificate to a temporary folder or to `CurrentUser\My` and remove it again after the scenario.
 
 ## Config reference
 
@@ -75,4 +75,24 @@ Every config contains shared `Name`, `Url`, optional `ResourceUrl`, optional `En
 
 Supported protocol values are `EST`, `ESTRenewal`, `SCEP`, `SCEPRenewal`, and `ManagementSearch`. Supported authentication types for EST and management are `AzureCli`, `AzContext`, `ServicePrincipal`, and `AccessToken`.
 
-The optional `Expected` object supports `SubjectRegex`, `IssuerRegex`, and `MinimumRemainingDays`. Every enrollment and renewal also verifies that the returned certificate has a private key and is not expired.
+The `Request` object accepts `Subject`, `SubjectFromUserContext`, `SubjectFromHostname`, `UPN`, `Email`, `DNSName`, `URI`, `IP`, `SignatureAlgorithm`, `KeySize`, `ExtendedKeyUsage`, `ExtendedKeyUsageOID`, `KeyUsage`, `ValidityPeriod`, and `ValidityPeriodUnits`.
+
+Renewal scenarios accept `RenewFrom` to choose how the source certificate is passed to `New-SCEPmanCertificate`:
+
+| RenewFrom | Parameters used | Key of the renewed certificate |
+| --- | --- | --- |
+| `Object` (default) | `-Certificate` | New key |
+| `File` | `-CertificateFromFile` / `-KeyFromFile` (unencrypted PEM) | Existing key reused |
+| `Store` | `-CertificateBySubject` after importing into `CurrentUser\My` (Windows only, skipped elsewhere) | New key |
+
+The optional `Expected` object supports:
+
+- `SubjectRegex`, `IssuerRegex`, `MinimumRemainingDays`
+- `KeyAlgorithm` (`RSA` or `ECDSA`) and `KeySize` (e.g. `2048`, `256` for P-256)
+- `SANContains`: names that must appear in the Subject Alternative Name
+- `SameSANAsSource` (renewals): the SAN must equal the source certificate's SAN
+- `KeyReused` (renewals): whether the renewed certificate must carry the source certificate's public key
+
+Every enrollment and renewal also verifies that the returned certificate has a private key and is not expired.
+
+A scenario that must fail sets `ExpectedError` to `{ "Regex": "...", "OnlyOn": "Windows" }`. `OnlyOn` is optional and accepts `Windows`, `Linux` or `MacOS`; on other platforms the scenario runs as a normal scenario. The EST template uses this for P-521 renewals, which Windows cannot perform because SChannel does not support P-521 keys for TLS client authentication.
