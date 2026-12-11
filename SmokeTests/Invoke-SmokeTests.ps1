@@ -345,7 +345,27 @@ function Export-SmokeCertificateToFile {
         [String]$Directory
     )
 
-    $null = New-Item -ItemType Directory -Path $Directory -Force
+    if (Test-Path -Path $Directory) {
+        throw "Temporary directory '$Directory' already exists."
+    }
+
+    # The key is written unencrypted, so the folder must be private before any file is written to it.
+    # On Windows the user's temp folder is already private; elsewhere the default umask would make it world-readable.
+    $UnixFileModeType = 'System.IO.UnixFileMode' -as [Type]
+    if ($IsWindows) {
+        $null = New-Item -ItemType Directory -Path $Directory
+    } elseif ($null -ne $UnixFileModeType) {
+        $OwnerOnly = [Enum]::Parse($UnixFileModeType, 'UserRead, UserWrite, UserExecute')
+        $null = [System.IO.Directory]::CreateDirectory($Directory, $OwnerOnly)
+    } else {
+        $null = New-Item -ItemType Directory -Path $Directory
+        & chmod 700 $Directory
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -Path $Directory -Recurse -Force
+            throw "Could not restrict permissions of temporary directory '$Directory'."
+        }
+    }
+
     $CertificatePath = Join-Path $Directory 'certificate.pem'
     $KeyPath = Join-Path $Directory 'private-key.pem'
 
@@ -628,6 +648,11 @@ function Invoke-SmokeScenario {
         }
     }
 
+    # Checked before any protocol-specific handling, so expected failures apply to every protocol
+    if ($null -ne $ExpectedError) {
+        throw "Scenario '$($TestScenario.Name)' was expected to fail with '$ExpectedError', but it succeeded."
+    }
+
     if ($Protocol -eq 'ManagementSearch') {
         if (-not (Test-JsonProperty -InputObject $Response -Name 'items')) {
             throw "Scenario '$($TestScenario.Name)' returned a management response without an items collection."
@@ -642,10 +667,6 @@ function Invoke-SmokeScenario {
 
     if ($Certificate -isnot [System.Security.Cryptography.X509Certificates.X509Certificate2]) {
         throw "Scenario '$($TestScenario.Name)' returned '$($Certificate.GetType().FullName)' instead of an X509Certificate2."
-    }
-
-    if ($null -ne $ExpectedError) {
-        throw "Scenario '$($TestScenario.Name)' was expected to fail with '$ExpectedError', but returned certificate $($Certificate.Thumbprint)."
     }
 
     Assert-SmokeCertificate -Certificate $Certificate -TestScenario $TestScenario -SourceCertificate $SourceCertificate

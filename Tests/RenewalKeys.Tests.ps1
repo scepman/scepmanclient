@@ -105,6 +105,27 @@ Describe "Renewal key handling" -ForEach @(
             Should -Be ([System.Convert]::ToBase64String($script:Test.Certificate.PublicKey.EncodedKeyValue.RawData))
     }
 
+    It "renews <Algorithm> <KeySize> from files and saves the reused key as PFX" {
+        $CertificatePath = Join-Path $TestDrive "$Algorithm$KeySize-pfx.pem"
+        $KeyPath = Join-Path $TestDrive "$Algorithm$KeySize-pfx.key"
+        $OutputFolder = Join-Path $TestDrive "$Algorithm$KeySize-out"
+        $null = New-Item -ItemType Directory -Path $OutputFolder
+        Set-Content -Path $CertificatePath -Value $script:Test.Certificate.ExportCertificatePem()
+        Set-Content -Path $KeyPath -Value $script:Test.Key.ExportPkcs8PrivateKeyPem()
+
+        Mock Get-AppServiceUrlFromCertificate { 'https://scepman.contoso.com' } -ModuleName SCEPmanClient
+        Mock Invoke-ESTmTLSRequest {
+            [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
+        } -ModuleName SCEPmanClient
+
+        # The key re-imported for mTLS must stay exportable, or writing the PFX fails
+        {
+            New-SCEPmanCertificate -CertificateFromFile $CertificatePath -KeyFromFile $KeyPath -NoPassword -SaveToFolder $OutputFolder -Format PFX
+        } | Should -Not -Throw
+
+        @(Get-ChildItem -Path $OutputFolder -Filter '*.pfx').Count | Should -Be 1
+    }
+
     It "renews <Algorithm> <KeySize> from a certificate object" {
         Mock Get-AppServiceUrlFromCertificate { 'https://scepman.contoso.com' } -ModuleName SCEPmanClient
         Mock Invoke-ESTmTLSRequest {

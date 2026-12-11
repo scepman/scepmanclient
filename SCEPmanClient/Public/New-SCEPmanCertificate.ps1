@@ -299,9 +299,12 @@ Function New-SCEPmanCertificate {
             If ($IsWindows) {
                 # Keys loaded from PEM are ephemeral, which SChannel cannot use for TLS client authentication.
                 # A PFX round trip gives the certificate a key that SChannel can use for the EST mTLS request.
+                # Keep the key exportable: the reused key is exported again by -SaveToFolder -Format PFX and -SaveToStore.
                 Write-Verbose "$($MyInvocation.MyCommand): Re-importing certificate through PFX so its key can be used for TLS client authentication"
                 $Certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-                    $Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12)
+                    $Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12),
+                    [String]::Empty,
+                    [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable
                 )
             }
         }
