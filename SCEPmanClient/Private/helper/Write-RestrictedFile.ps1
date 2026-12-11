@@ -8,6 +8,8 @@
     the data is never readable by other users: no file with looser permissions exists at any point, and an
     existing destination file is replaced rather than reused, so descriptors other users may already hold on it
     never see the new content.
+    On Linux and macOS this requires PowerShell 7.3 or later (.NET 7+); older versions cannot create a file
+    with restricted permissions atomically, so the function refuses to write.
     On Windows the content is written directly; the file inherits the ACL of its parent folder.
 
 .PARAMETER FilePath
@@ -41,24 +43,23 @@ Function Write-RestrictedFile {
     $Directory = [System.IO.Path]::GetDirectoryName($FullPath)
     $TempPath = Join-Path $Directory ".$([System.IO.Path]::GetFileName($FullPath)).$([guid]::NewGuid().ToString('N')).tmp"
 
+    $TempCreated = $false
     try {
         $OptionsType = 'System.IO.FileStreamOptions' -as [Type]
-        If ($OptionsType -and $OptionsType.GetProperty('UnixCreateMode')) {
-            # .NET 7+ (PowerShell 7.3+): create the file atomically with mode 0600
-            $Options = [System.IO.FileStreamOptions]::new()
-            $Options.Mode = [System.IO.FileMode]::CreateNew
-            $Options.Access = [System.IO.FileAccess]::Write
-            $Options.Share = [System.IO.FileShare]::None
-            $Options.UnixCreateMode = [Enum]::Parse([System.IO.UnixFileMode], 'UserRead, UserWrite')
-            $Stream = [System.IO.FileStream]::new($TempPath, $Options)
-        } Else {
-            # Older .NET: let the shell create the file exclusively (noclobber) under a restrictive umask
-            & sh -c 'umask 077 && set -C && : > "$1"' sh $TempPath
-            If ($LASTEXITCODE -ne 0) {
-                throw "$($MyInvocation.MyCommand): Failed to create restricted file $TempPath"
-            }
-            $Stream = [System.IO.FileStream]::new($TempPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        If (-not ($OptionsType -and $OptionsType.GetProperty('UnixCreateMode'))) {
+            # Creating the file with mode 0600 and writing to it must happen on the same handle. Older .NET
+            # cannot set the mode at creation, so refuse rather than risk exposing the content.
+            throw "$($MyInvocation.MyCommand): Writing private key material securely on Linux/macOS requires PowerShell 7.3 or later."
         }
+
+        # Create the file exclusively (O_EXCL, never follows an existing path) with mode 0600 and write on the same handle
+        $Options = [System.IO.FileStreamOptions]::new()
+        $Options.Mode = [System.IO.FileMode]::CreateNew
+        $Options.Access = [System.IO.FileAccess]::Write
+        $Options.Share = [System.IO.FileShare]::None
+        $Options.UnixCreateMode = [Enum]::Parse([System.IO.UnixFileMode], 'UserRead, UserWrite')
+        $Stream = [System.IO.FileStream]::new($TempPath, $Options)
+        $TempCreated = $true
 
         try {
             $Stream.Write($Content, 0, $Content.Length)
@@ -69,7 +70,8 @@ Function Write-RestrictedFile {
 
         [System.IO.File]::Move($TempPath, $FullPath, $true)
     } catch {
-        If (Test-Path -LiteralPath $TempPath) {
+        # Only clean up a temporary file this function created itself
+        If ($TempCreated -and (Test-Path -LiteralPath $TempPath)) {
             Remove-Item -LiteralPath $TempPath -Force -ErrorAction SilentlyContinue
         }
         throw
