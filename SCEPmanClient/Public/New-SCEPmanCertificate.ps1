@@ -39,15 +39,19 @@
 
 .PARAMETER Certificate
     The certificate to use for authentication.
+    On Windows, EST renewal needs a private key that Windows can use for TLS client authentication, such as a certificate from the certificate store or loaded from a PFX file.
+    A certificate returned directly by New-SCEPmanCertificate keeps its key only in memory and is rejected; save it with -SaveToStore first. SCEP renewal (-UseSCEPRenewal) is not affected.
 
 .PARAMETER CertificateBySubject
     The subject of the certificate to use for authentication. This parameter is used to find the certificate in the certificate store by matching the input of the parameter with the Subject property of the certificate using regex.
 
 .PARAMETER CertificateFromFile
-    The path to the certificate file to use for authentication.
+    The path to the certificate file to use for authentication. Requires PowerShell 7 or later.
+    The renewal request is signed with the existing private key from KeyFromFile, so the renewed certificate uses the same key.
+    With -Certificate and -CertificateBySubject, a new key with the same algorithm and size is generated instead.
 
 .PARAMETER KeyFromFile
-    The path to the private key file to use for authentication.
+    The path to the private key file to use for authentication. This key is reused for the renewed certificate.
 
 .PARAMETER Csr
     An already prepared Csr that should be sent to the EST server.
@@ -81,6 +85,11 @@
 
 .PARAMETER SignatureAlgorithm
     The signature algorithm to use for the private key.
+
+.PARAMETER KeySize
+    The size of the new private key. For RSA: 1024, 2048 (default), 3072 or 4096. For ECDSA: 256 (NIST P-256), 384 (default, P-384) or 521 (P-521).
+    P-384 is recommended for ECDSA. P-521 is not recommended for certificates that will later be renewed over EST, as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows).
+    Ignored when renewing an existing certificate; the renewal key matches the algorithm and size of the existing key.
 
 .PARAMETER ExtendedKeyUsage
     The extended key usage to add to the certificate.
@@ -201,6 +210,9 @@ Function New-SCEPmanCertificate {
         [ValidateSet('RSA', 'ECDSA')]
         [String]$SignatureAlgorithm,
 
+        [ValidateSet(256, 384, 521, 1024, 2048, 3072, 4096)]
+        [Int]$KeySize,
+
         [ValidateSet('ClientAuth', 'ServerAuth', 'CodeSigning', 'EmailProtection', 'TimeStamping', 'OCSPSigning', 'SmartCardLogon', 'EncryptFileSystem', 'IPSecIKE', 'PSecIKEIntermediate', 'KDCAuth', 'IpSecurityUser')]
         [String[]]$ExtendedKeyUsage,
         [String[]]$ExtendedKeyUsageOID,
@@ -262,6 +274,10 @@ Function New-SCEPmanCertificate {
         }
 
         If($PSCmdlet.ParameterSetName -eq 'CertAuthFromFile') {
+            If ($PSVersionTable.PSVersion.Major -lt 7) {
+                throw "$($MyInvocation.MyCommand): Renewing from -CertificateFromFile/-KeyFromFile requires PowerShell 7 or later, as Windows PowerShell cannot load PEM certificates and keys. Use -Certificate or -CertificateBySubject instead."
+            }
+
             If (-not (Test-Path $CertificateFromFile)) {
                 throw "$($MyInvocation.MyCommand): Certificate file not found: $CertificateFromFile"
             }
@@ -282,6 +298,18 @@ Function New-SCEPmanCertificate {
             } Else {
                 $Password = Read-Host -Prompt "Enter password for private key" -AsSecureString
                 $Certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromEncryptedPem($PEM, $Key, ($Password | ConvertFrom-SecureString -AsPlainText))
+            }
+
+            If ($IsWindows) {
+                # Keys loaded from PEM are ephemeral, which SChannel cannot use for TLS client authentication.
+                # A PFX round trip gives the certificate a key that SChannel can use for the EST mTLS request.
+                # Keep the key exportable: the reused key is exported again by -SaveToFolder -Format PFX and -SaveToStore.
+                Write-Verbose "$($MyInvocation.MyCommand): Re-importing certificate through PFX so its key can be used for TLS client authentication"
+                $Certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+                    $Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12),
+                    [String]::Empty,
+                    [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable
+                )
             }
         }
 
@@ -314,7 +342,7 @@ Function New-SCEPmanCertificate {
             $Url = Get-AppServiceUrlFromCertificate -Certificate $Certificate
 
             $PrivateKey = If($PSCmdlet.ParameterSetName -eq 'CertAuthFromFile') {
-                $Certificate.PrivateKey
+                Get-CertificatePrivateKey -Certificate $Certificate
             } Else {
                 New-PrivateKeyFromCertificate -Certificate $Certificate
             }
@@ -348,6 +376,7 @@ Function New-SCEPmanCertificate {
             } Else {
                 $PrivateKey_Params = @{}
                 If($PSBoundParameters.ContainsKey('SignatureAlgorithm')) { $PrivateKey_Params['Algorithm'] = $SignatureAlgorithm }
+                If($PSBoundParameters.ContainsKey('KeySize')) { $PrivateKey_Params['KeySize'] = $KeySize }
 
                 $PrivateKey = New-PrivateKey @PrivateKey_Params
 
@@ -394,6 +423,7 @@ Function New-SCEPmanCertificate {
 
             $PrivateKey_Params = @{}
             If($PSBoundParameters.ContainsKey('SignatureAlgorithm')) { $PrivateKey_Params['Algorithm'] = $SignatureAlgorithm }
+            If($PSBoundParameters.ContainsKey('KeySize')) { $PrivateKey_Params['KeySize'] = $KeySize }
 
             $PrivateKey = New-PrivateKey @PrivateKey_Params
 
