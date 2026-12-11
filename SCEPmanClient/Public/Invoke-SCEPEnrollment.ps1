@@ -49,7 +49,7 @@ Function Invoke-SCEPEnrollment {
     Try {
         $Response = $WebClient.UploadData($Uri, $SignedMessage)
     } Catch {
-        Throw "$($MyInvocation.MyCommand): SCEP enrollment failed on Uri $Uri with error: $($_.Exception.Message) - Please check the SCEP endpoints configuration"
+        Throw "$($MyInvocation.MyCommand): $(Get-SCEPRequestErrorMessage -ErrorRecord $_ -Operation 'SCEP enrollment' -Uri $Uri)"
     }
 
     Return Get-CertificateFromSCEPResponse -SCEPResponse $Response -SignerCertificate $RecipientCertificate -RecipientCertificate $SelfSignedCert
