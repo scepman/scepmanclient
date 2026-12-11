@@ -11,11 +11,11 @@ Describe "New-PrivateKey" {
 		$Key.KeySize | Should -Be 2048
 	}
 
-	It "should return ECDSA key on P-256 by default" {
+	It "should return ECDSA key on P-384 by default" {
 		$Key = New-PrivateKey -Algorithm ECDSA
 		$Key | Should -BeOfType [System.Security.Cryptography.ECDsa]
-		$Key.KeySize | Should -Be 256
-		$Key.ExportParameters($false).Curve.Oid.Value | Should -Be '1.2.840.10045.3.1.7'
+		$Key.KeySize | Should -Be 384
+		$Key.ExportParameters($false).Curve.Oid.Value | Should -Be '1.3.132.0.34'
 	}
 
 	It "should select the NIST curve matching the ECDSA key size <KeySize>" -ForEach @(

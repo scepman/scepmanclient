@@ -60,7 +60,7 @@ The renewal request keeps the subject, Subject Alternative Names and extended ke
 - `CertificateBySubject` and `Certificate` generate a new key with the same algorithm and key size (RSA) or curve (ECDSA) as the existing one.
 - `CertificateFromFile` reuses the existing private key from `KeyFromFile`, so the key file stays valid for the renewed certificate.
 
-For ECDSA, P-384 (`-SignatureAlgorithm ECDSA -KeySize 384`) is recommended. Without `-KeySize`, ECDSA keys use P-256. Certificates with P-521 keys cannot be renewed over EST from Windows, as Windows does not support P-521 keys for TLS client authentication. Renewing them from Linux works.
+For ECDSA, P-384 is recommended and is the default when no `-KeySize` is given. Certificates with P-521 keys cannot be renewed over EST from Windows, as Windows does not support P-521 keys for TLS client authentication. Renewing them from Linux works.
 
 ### CertificateBySubject
 *Interacting with keystores is only possible on Windows*

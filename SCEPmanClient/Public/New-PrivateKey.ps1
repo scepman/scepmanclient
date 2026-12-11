@@ -9,7 +9,7 @@
     The algorithm to use for the private key. Supported values are 'RSA' and 'ECDSA'.
 
 .PARAMETER KeySize
-    The size of the key to create. For RSA, supported key sizes are 1024, 2048, 3072, and 4096. For ECDSA, supported key sizes are 256, 384, and 521, which select the curves NIST P-256, P-384 and P-521. The default is 2048 for RSA and 256 (P-256) for ECDSA.
+    The size of the key to create. For RSA, supported key sizes are 1024, 2048, 3072, and 4096. For ECDSA, supported key sizes are 256, 384, and 521, which select the curves NIST P-256, P-384 and P-521. The default is 2048 for RSA and 384 (P-384) for ECDSA.
     P-384 is recommended for ECDSA. P-521 is not recommended for certificates that will be renewed over EST (mTLS), as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows Schannel).
 
 .PARAMETER ECCurve
@@ -61,11 +61,11 @@ Function New-PrivateKey {
             Write-Verbose "$($MyInvocation.MyCommand): Creating ECDSA key with given curve"
         } Else {
             # ECDsa.Create() without a curve yields P-521 on Windows. P-521 client certificates cannot be used
-            # for TLS client authentication on all platforms (e.g. EST simplereenroll), so default to P-256.
+            # for TLS client authentication on all platforms (e.g. EST simplereenroll), so default to P-384.
             $ECCurve = switch ($KeySize) {
-                384     { [System.Security.Cryptography.ECCurve+NamedCurves]::nistP384 }
+                256     { [System.Security.Cryptography.ECCurve+NamedCurves]::nistP256 }
                 521     { [System.Security.Cryptography.ECCurve+NamedCurves]::nistP521 }
-                default { [System.Security.Cryptography.ECCurve+NamedCurves]::nistP256 }
+                default { [System.Security.Cryptography.ECCurve+NamedCurves]::nistP384 }
             }
             Write-Verbose "$($MyInvocation.MyCommand): Creating ECDSA key on curve $($ECCurve.Oid.FriendlyName)"
         }
