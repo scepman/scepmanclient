@@ -765,4 +765,5 @@ if ($FailureCount -gt 0) {
     throw "$FailureCount smoke test scenario(s) failed."
 }
 
-Write-Information "$($Results.Count) smoke test scenario(s) passed." -InformationAction Continue
+$SkippedCount = @($Results | Where-Object Status -eq 'Skipped').Count
+Write-Information "$($Results.Count - $SkippedCount) smoke test scenario(s) passed, $SkippedCount skipped." -InformationAction Continue
