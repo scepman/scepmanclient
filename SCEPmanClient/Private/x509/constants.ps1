@@ -41,6 +41,10 @@ Set-Variable -Option Constant -Name constant_HashingAlgorithm -Value @('SHA256',
 
 Set-Variable -Option Constant -Name constant_SignatureAlgorithm -Value @('RSA', 'ECDSA')
 
+Set-Variable -Option Constant -Name constant_RsaOid -Value '1.2.840.113549.1.1.1'
+Set-Variable -Option Constant -Name constant_ECDsaOid -Value '1.2.840.10045.2.1'
+Set-Variable -Option Constant -Name constant_SubjectAlternativeNameOid -Value '2.5.29.17'
+
 Set-Variable -Option Constant -Name constant_SCEPmanRoles -Value @('CSR.SelfService', 'CSR.Request.Db')
 
 Set-Variable -Option Constant -Name constant_Pkcs7EncryptedDataOid -Value ([System.Security.Cryptography.Oid]::new('1.2.840.113549.1.7.6', 'envelopedData'))

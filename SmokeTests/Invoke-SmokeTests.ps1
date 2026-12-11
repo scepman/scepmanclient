@@ -118,6 +118,7 @@ function Add-RequestParameter {
         'URI',
         'IP',
         'SignatureAlgorithm',
+        'KeySize',
         'ExtendedKeyUsage',
         'ExtendedKeyUsageOID',
         'KeyUsage',
@@ -226,7 +227,9 @@ function Assert-SmokeCertificate {
         [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
 
         [Parameter(Mandatory)]
-        [Object]$TestScenario
+        [Object]$TestScenario,
+
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$SourceCertificate
     )
 
     if (-not $Certificate.HasPrivateKey) {
@@ -255,6 +258,207 @@ function Assert-SmokeCertificate {
         if ($Certificate.NotAfter -lt $MinimumExpiration) {
             throw "Certificate expires at '$($Certificate.NotAfter)' and has fewer than $($Expected.MinimumRemainingDays) remaining days."
         }
+    }
+
+    $KeyAlgorithm = switch ($Certificate.PublicKey.Oid.Value) {
+        '1.2.840.113549.1.1.1' { 'RSA' }
+        '1.2.840.10045.2.1' { 'ECDSA' }
+        default { $Certificate.PublicKey.Oid.Value }
+    }
+
+    if ((Test-JsonProperty -InputObject $Expected -Name 'KeyAlgorithm') -and $KeyAlgorithm -ne $Expected.KeyAlgorithm) {
+        throw "Certificate key algorithm is '$KeyAlgorithm', expected '$($Expected.KeyAlgorithm)'."
+    }
+
+    if (Test-JsonProperty -InputObject $Expected -Name 'KeySize') {
+        $PublicKey = if ($KeyAlgorithm -eq 'RSA') {
+            [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($Certificate)
+        } else {
+            [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($Certificate)
+        }
+        try {
+            # Read through the base class: on Linux RSAOpenSsl overrides only the KeySize setter, which PowerShell treats as write-only
+            $ActualKeySize = [System.Security.Cryptography.AsymmetricAlgorithm].GetProperty('KeySize').GetValue($PublicKey)
+            if ($ActualKeySize -ne [Int]$Expected.KeySize) {
+                throw "Certificate key size is $ActualKeySize, expected $($Expected.KeySize)."
+            }
+        } finally {
+            $PublicKey.Dispose()
+        }
+    }
+
+    $SanExtension = $Certificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }
+    $SanText = if ($SanExtension) { $SanExtension.Format($false) } else { '' }
+
+    if (Test-JsonProperty -InputObject $Expected -Name 'SANContains') {
+        foreach ($Name in @($Expected.SANContains)) {
+            if ($SanText -notlike "*$Name*") {
+                throw "Certificate Subject Alternative Name '$SanText' does not contain '$Name'."
+            }
+        }
+    }
+
+    if ((Test-JsonProperty -InputObject $Expected -Name 'SameSANAsSource') -and $Expected.SameSANAsSource) {
+        if ($null -eq $SourceCertificate) {
+            throw "Expected.SameSANAsSource is only valid for renewal scenarios."
+        }
+        $SourceSan = $SourceCertificate.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }
+        $SourceSanText = if ($SourceSan) { $SourceSan.Format($false) } else { '' }
+        if ($SanText -ne $SourceSanText) {
+            throw "Renewed certificate Subject Alternative Name '$SanText' differs from the source certificate's '$SourceSanText'."
+        }
+    }
+
+    if (Test-JsonProperty -InputObject $Expected -Name 'KeyReused') {
+        if ($null -eq $SourceCertificate) {
+            throw "Expected.KeyReused is only valid for renewal scenarios."
+        }
+        $IsReused = [System.Linq.Enumerable]::SequenceEqual(
+            [byte[]]$Certificate.PublicKey.EncodedKeyValue.RawData,
+            [byte[]]$SourceCertificate.PublicKey.EncodedKeyValue.RawData
+        )
+        if ($IsReused -ne [bool]$Expected.KeyReused) {
+            throw "Renewed certificate $(if ($IsReused) { 'reuses' } else { 'does not reuse' }) the source key, expected KeyReused = $($Expected.KeyReused)."
+        }
+    }
+}
+
+function Get-PrivateKeyOfCertificate {
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+
+    if ($Certificate.PublicKey.Oid.Value -eq '1.2.840.113549.1.1.1') {
+        return [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
+    }
+    return [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($Certificate)
+}
+
+function Export-SmokeCertificateToFile {
+    # Writes the certificate and its unencrypted PKCS#8 key as PEM files for -CertificateFromFile/-KeyFromFile renewals.
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
+
+        [Parameter(Mandatory)]
+        [String]$Directory
+    )
+
+    if (Test-Path -Path $Directory) {
+        throw "Temporary directory '$Directory' already exists."
+    }
+
+    # The key is written unencrypted, so the folder must be private before any file is written to it.
+    # On Windows the user's temp folder is already private; elsewhere the default umask would make it world-readable.
+    $UnixFileModeType = 'System.IO.UnixFileMode' -as [Type]
+    if ($IsWindows) {
+        $null = New-Item -ItemType Directory -Path $Directory
+    } elseif ($null -ne $UnixFileModeType) {
+        $OwnerOnly = [Enum]::Parse($UnixFileModeType, 'UserRead, UserWrite, UserExecute')
+        $null = [System.IO.Directory]::CreateDirectory($Directory, $OwnerOnly)
+    } else {
+        $null = New-Item -ItemType Directory -Path $Directory
+        & chmod 700 $Directory
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -Path $Directory -Recurse -Force
+            throw "Could not restrict permissions of temporary directory '$Directory'."
+        }
+    }
+
+    $CertificatePath = Join-Path $Directory 'certificate.pem'
+    $KeyPath = Join-Path $Directory 'private-key.pem'
+
+    # The caller only cleans up after this function returns, so remove a partially written key here if the export fails
+    try {
+        $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
+        try {
+            Set-Content -Path $CertificatePath -Value $Certificate.ExportCertificatePem() -NoNewline
+            Set-Content -Path $KeyPath -Value $PrivateKey.ExportPkcs8PrivateKeyPem() -NoNewline
+        } finally {
+            $PrivateKey.Dispose()
+        }
+    } catch {
+        Remove-Item -Path $Directory -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+
+    return [PSCustomObject]@{ CertificatePath = $CertificatePath; KeyPath = $KeyPath }
+}
+
+function Add-SmokeCertificateToStore {
+    # Imports the certificate with a persisted key into CurrentUser\My for -CertificateBySubject renewals.
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+
+    $Existing = @(Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My | Where-Object Subject -eq $Certificate.Subject)
+    if ($Existing.Count -gt 0) {
+        throw "The certificate store already contains $($Existing.Count) certificate(s) with subject '$($Certificate.Subject)'. Remove them before running a store renewal scenario."
+    }
+
+    $TemporaryPassword = [Guid]::NewGuid().ToString('N')
+    $Pkcs12 = $Certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $TemporaryPassword)
+    try {
+        $StoreCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $Pkcs12,
+            $TemporaryPassword,
+            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet -bor [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::PersistKeySet
+        )
+    } finally {
+        [Array]::Clear($Pkcs12, 0, $Pkcs12.Length)
+    }
+
+    # The PFX import has already persisted the key. If adding to the store fails, the caller never receives the
+    # certificate and cannot clean up, so delete the key container here before rethrowing.
+    $Store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
+    try {
+        $Store.Open('ReadWrite')
+        $Store.Add($StoreCertificate)
+    } catch {
+        Remove-SmokePersistedKey -Certificate $StoreCertificate
+        throw
+    } finally {
+        $Store.Dispose()
+    }
+
+    return $StoreCertificate
+}
+
+function Remove-SmokePersistedKey {
+    # Deletes the persisted key container of a certificate imported by this script and disposes the certificate.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only deletes the temporary key this script imported.')]
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+
+    try {
+        $PrivateKey = Get-PrivateKeyOfCertificate -Certificate $Certificate
+        if ($PrivateKey -is [System.Security.Cryptography.RSACng] -or $PrivateKey -is [System.Security.Cryptography.ECDsaCng]) {
+            $PrivateKey.Key.Delete()
+        }
+    } finally {
+        $Certificate.Dispose()
+    }
+}
+
+function Remove-SmokeCertificateFromStore {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only removes the temporary certificate this script added.')]
+    param(
+        [Parameter(Mandatory)]
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
+    )
+
+    $Store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
+    try {
+        $Store.Open('ReadWrite')
+        $Store.Remove($Certificate)
+    } finally {
+        $Store.Dispose()
+        # Removing the certificate does not delete its persisted key container
+        Remove-SmokePersistedKey -Certificate $Certificate
     }
 }
 
@@ -317,6 +521,18 @@ function Invoke-SmokeScenario {
     $Protocol = Get-RequiredJsonValue -InputObject $TestScenario -Name 'Protocol' -Location "scenario '$($TestScenario.Name)'"
     $Parameters = @{}
     $TemporaryCertificate = $null
+    $TemporaryDirectory = $null
+    $StoreCertificate = $null
+    $SourceCertificate = $null
+
+    # ExpectedError: { "Regex": "...", "OnlyOn": "Windows" } marks a scenario that must fail with a matching message
+    $ExpectedError = $null
+    if (Test-JsonProperty -InputObject $TestScenario -Name 'ExpectedError') {
+        $OnlyOn = if (Test-JsonProperty -InputObject $TestScenario.ExpectedError -Name 'OnlyOn') { $TestScenario.ExpectedError.OnlyOn } else { $null }
+        if (-not $OnlyOn -or ($OnlyOn -eq 'Windows' -and $IsWindows) -or ($OnlyOn -eq 'Linux' -and $IsLinux) -or ($OnlyOn -eq 'MacOS' -and $IsMacOS)) {
+            $ExpectedError = Get-RequiredJsonValue -InputObject $TestScenario.ExpectedError -Name 'Regex' -Location "ExpectedError of scenario '$($TestScenario.Name)'"
+        }
+    }
 
     switch ($Protocol) {
         'EST' {
@@ -365,14 +581,42 @@ function Invoke-SmokeScenario {
                 throw "Scenario '$($TestScenario.Name)' requires successful source scenario '$SourceScenario' earlier in the same config."
             }
 
-            if ($Protocol -eq 'ESTRenewal') {
-                # The preceding in-process enrollment returns an ephemeral CNG key that Windows Schannel cannot use directly.
-                $Parameters.Certificate = ConvertTo-WindowsMtlsCertificate -Certificate $Certificates[$SourceScenario]
-                if (-not [Object]::ReferenceEquals($Parameters.Certificate, $Certificates[$SourceScenario])) {
-                    $TemporaryCertificate = $Parameters.Certificate
+            $SourceCertificate = $Certificates[$SourceScenario]
+            $RenewFrom = if (Test-JsonProperty -InputObject $TestScenario -Name 'RenewFrom') { $TestScenario.RenewFrom } else { 'Object' }
+
+            switch ($RenewFrom) {
+                'Object' {
+                    $KeepInMemoryKey = (Test-JsonProperty -InputObject $TestScenario -Name 'KeepInMemoryKey') -and $TestScenario.KeepInMemoryKey
+                    if ($Protocol -eq 'ESTRenewal' -and -not $KeepInMemoryKey) {
+                        # The preceding in-process enrollment returns an ephemeral CNG key that Windows Schannel cannot use directly.
+                        $Parameters.Certificate = ConvertTo-WindowsMtlsCertificate -Certificate $SourceCertificate
+                        if (-not [Object]::ReferenceEquals($Parameters.Certificate, $SourceCertificate)) {
+                            $TemporaryCertificate = $Parameters.Certificate
+                        }
+                    } else {
+                        $Parameters.Certificate = $SourceCertificate
+                    }
                 }
-            } else {
-                $Parameters.Certificate = $Certificates[$SourceScenario]
+                'File' {
+                    $TemporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) "scepman-smoke-$([Guid]::NewGuid().ToString('N'))"
+                    $Files = Export-SmokeCertificateToFile -Certificate $SourceCertificate -Directory $TemporaryDirectory
+                    $Parameters.CertificateFromFile = $Files.CertificatePath
+                    $Parameters.KeyFromFile = $Files.KeyPath
+                    $Parameters.NoPassword = $true
+                }
+                'Store' {
+                    if (-not $IsWindows) {
+                        return [PSCustomObject]@{ Skipped = 'Store renewal requires Windows' }
+                    }
+                    $StoreCertificate = Add-SmokeCertificateToStore -Certificate $SourceCertificate
+                    $Parameters.CertificateBySubject = "^$([Regex]::Escape($SourceCertificate.Subject))$"
+                }
+                default {
+                    throw "Unsupported RenewFrom '$RenewFrom' in scenario '$($TestScenario.Name)'. Use Object, File or Store."
+                }
+            }
+
+            if ($Protocol -eq 'SCEPRenewal') {
                 $Parameters.UseSCEPRenewal = $true
             }
             Add-EndpointParameter -Parameters $Parameters -Configuration $Configuration -TestScenario $TestScenario
@@ -398,7 +642,26 @@ function Invoke-SmokeScenario {
             $Certificate = New-SCEPmanCertificate @Parameters
         }
     }
+    catch {
+        if ($null -eq $ExpectedError) {
+            throw
+        }
+        if ($_.Exception.Message -notmatch $ExpectedError) {
+            throw "Scenario failed as expected, but the error does not match '$ExpectedError': $($_.Exception.Message)"
+        }
+        return [PSCustomObject]@{
+            Certificate = $null
+            Subject     = "Expected failure: $($_.Exception.Message)"
+            Thumbprint  = $null
+        }
+    }
     finally {
+        if ($null -ne $StoreCertificate) {
+            Remove-SmokeCertificateFromStore -Certificate $StoreCertificate
+        }
+        if ($null -ne $TemporaryDirectory -and (Test-Path $TemporaryDirectory)) {
+            Remove-Item -Path $TemporaryDirectory -Recurse -Force
+        }
         if ($UsesServicePrincipal -and $null -ne $OriginalContext) {
             Set-AzContext -Context $OriginalContext -Scope Process | Out-Null
         } elseif ($UsesServicePrincipal) {
@@ -407,6 +670,11 @@ function Invoke-SmokeScenario {
         if ($null -ne $TemporaryCertificate) {
             $TemporaryCertificate.Dispose()
         }
+    }
+
+    # Checked before any protocol-specific handling, so expected failures apply to every protocol
+    if ($null -ne $ExpectedError) {
+        throw "Scenario '$($TestScenario.Name)' was expected to fail with '$ExpectedError', but it succeeded."
     }
 
     if ($Protocol -eq 'ManagementSearch') {
@@ -425,7 +693,7 @@ function Invoke-SmokeScenario {
         throw "Scenario '$($TestScenario.Name)' returned '$($Certificate.GetType().FullName)' instead of an X509Certificate2."
     }
 
-    Assert-SmokeCertificate -Certificate $Certificate -TestScenario $TestScenario
+    Assert-SmokeCertificate -Certificate $Certificate -TestScenario $TestScenario -SourceCertificate $SourceCertificate
     return [PSCustomObject]@{
         Certificate = $Certificate
         Subject     = $Certificate.Subject
@@ -474,6 +742,19 @@ if (-not (Test-JsonProperty -InputObject $Configuration -Name 'Scenarios') -or $
 
         try {
             $Outcome = Invoke-SmokeScenario -Configuration $Configuration -TestScenario $TestScenario -Certificates $Certificates
+            if (Test-JsonProperty -InputObject $Outcome -Name 'Skipped') {
+                $Results.Add([PSCustomObject]@{
+                    Configuration = $ConfigurationName
+                    Scenario      = $ScenarioName
+                    Status        = 'Skipped'
+                    Duration      = [DateTime]::UtcNow - $StartedAt
+                    Subject       = $Outcome.Skipped
+                    Thumbprint    = $null
+                    Error         = $null
+                })
+                Write-Information "[$ConfigurationName] SKIP $ScenarioName`: $($Outcome.Skipped)" -InformationAction Continue
+                continue
+            }
             if ($null -ne $Outcome.Certificate) {
                 $Certificates[$ScenarioName] = $Outcome.Certificate
             }
@@ -530,4 +811,5 @@ if ($FailureCount -gt 0) {
     throw "$FailureCount smoke test scenario(s) failed."
 }
 
-Write-Information "$($Results.Count) smoke test scenario(s) passed." -InformationAction Continue
+$SkippedCount = @($Results | Where-Object Status -eq 'Skipped').Count
+Write-Information "$($Results.Count - $SkippedCount) smoke test scenario(s) passed, $SkippedCount skipped." -InformationAction Continue
