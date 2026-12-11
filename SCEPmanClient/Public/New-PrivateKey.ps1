@@ -10,7 +10,7 @@
 
 .PARAMETER KeySize
     The size of the key to create. For RSA, supported key sizes are 1024, 2048, 3072, and 4096. For ECDSA, supported key sizes are 256, 384, and 521, which select the curves NIST P-256, P-384 and P-521. The default is 2048 for RSA and 256 (P-256) for ECDSA.
-    P-521 is not recommended for certificates that will be renewed over EST (mTLS), as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows Schannel).
+    P-384 is recommended for ECDSA. P-521 is not recommended for certificates that will be renewed over EST (mTLS), as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows Schannel).
 
 .PARAMETER ECCurve
     The curve to use for the ECDSA key as a [System.Security.Cryptography.ECCurve]. Takes precedence over KeySize.

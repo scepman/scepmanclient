@@ -82,7 +82,7 @@
 
 .PARAMETER KeySize
     The size of the new private key. For RSA: 1024, 2048 (default), 3072 or 4096. For ECDSA: 256 (default, NIST P-256), 384 (P-384) or 521 (P-521).
-    P-521 is not recommended for certificates that will later be renewed over EST, as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows).
+    P-384 is recommended for ECDSA. P-521 is not recommended for certificates that will later be renewed over EST, as TLS client authentication with P-521 keys fails on some platforms (e.g. Windows).
     Ignored when renewing an existing certificate; the renewal key matches the algorithm and size of the existing key.
 
 .PARAMETER ExtendedKeyUsage
