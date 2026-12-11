@@ -277,8 +277,10 @@ function Assert-SmokeCertificate {
             [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($Certificate)
         }
         try {
-            if ($PublicKey.KeySize -ne [Int]$Expected.KeySize) {
-                throw "Certificate key size is $($PublicKey.KeySize), expected $($Expected.KeySize)."
+            # Read through the base class: on Linux RSAOpenSsl overrides only the KeySize setter, which PowerShell treats as write-only
+            $ActualKeySize = [System.Security.Cryptography.AsymmetricAlgorithm].GetProperty('KeySize').GetValue($PublicKey)
+            if ($ActualKeySize -ne [Int]$Expected.KeySize) {
+                throw "Certificate key size is $ActualKeySize, expected $($Expected.KeySize)."
             }
         } finally {
             $PublicKey.Dispose()

@@ -118,12 +118,13 @@ Function New-CSR {
 
     # For ECDSA, match the hash strength to the curve unless a hash was explicitly requested (RFC 5480 section 4)
     If (-not $PSBoundParameters.ContainsKey('HashingAlgorithm') -and $PrivateKey.SignatureAlgorithm -eq 'ECDSA') {
-        $HashingAlgorithm = switch ($PrivateKey.KeySize) {
+        $ECKeySize = Get-AsymmetricKeySize -Key $PrivateKey
+        $HashingAlgorithm = switch ($ECKeySize) {
             { $_ -gt 384 } { 'SHA512'; break }
             { $_ -gt 256 } { 'SHA384'; break }
             default        { 'SHA256' }
         }
-        Write-Verbose "$($MyInvocation.MyCommand): Using $HashingAlgorithm for $($PrivateKey.KeySize)-bit ECDSA key"
+        Write-Verbose "$($MyInvocation.MyCommand): Using $HashingAlgorithm for $ECKeySize-bit ECDSA key"
     }
 
     If ($PrivateKey.SignatureAlgorithm -in ('RSA', 'http://www.w3.org/2000/09/xmldsig#rsa-sha1')) {

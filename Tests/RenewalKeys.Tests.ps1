@@ -48,14 +48,14 @@ Describe "Renewal key handling" -ForEach @(
         $Key = InModuleScope SCEPmanClient -Parameters @{ Cert = $script:Test.Certificate } { Get-CertificatePrivateKey -Certificate $Cert }
 
         $Key | Should -Not -BeNullOrEmpty
-        $Key.KeySize | Should -Be $KeySize
+        [System.Security.Cryptography.AsymmetricAlgorithm].GetProperty('KeySize').GetValue($Key) | Should -Be $KeySize
         $Key.SignatureAlgorithm | Should -Be $(If ($Algorithm -eq 'RSA') { 'RSA' } Else { 'ECDSA' })
     }
 
     It "New-PrivateKeyFromCertificate creates a new <Algorithm> <KeySize> key" {
         $Key = InModuleScope SCEPmanClient -Parameters @{ Cert = $script:Test.Certificate } { New-PrivateKeyFromCertificate -Certificate $Cert }
 
-        $Key.KeySize | Should -Be $KeySize
+        [System.Security.Cryptography.AsymmetricAlgorithm].GetProperty('KeySize').GetValue($Key) | Should -Be $KeySize
         If ($Algorithm -eq 'ECDSA') {
             $Key.ExportParameters($false).Curve.Oid.Value | Should -Be $script:Test.Key.ExportParameters($false).Curve.Oid.Value
             $Key.ExportParameters($false).Q.X | Should -Not -Be $script:Test.Key.ExportParameters($false).Q.X

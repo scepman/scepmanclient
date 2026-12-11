@@ -23,7 +23,7 @@ Function New-PrivateKeyFromCertificate {
     # PublicKey.Key is a legacy accessor that is null for ECDSA keys. The extension methods work on .NET Framework and .NET.
     If ($Certificate.PublicKey.Oid.Value -eq $constant_RsaOid) {
         $PublicKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($Certificate)
-        $PrivateKey = New-PrivateKey -Algorithm RSA -KeySize $PublicKey.KeySize
+        $PrivateKey = New-PrivateKey -Algorithm RSA -KeySize (Get-AsymmetricKeySize -Key $PublicKey)
 
     } ElseIf ($Certificate.PublicKey.Oid.Value -eq $constant_ECDsaOid) {
         $PublicKey = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($Certificate)

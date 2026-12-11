@@ -7,6 +7,60 @@ BeforeAll {
     $Request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=mTLS Test', $Key, 'SHA256')
     $script:Certificate = $Request.CreateSelfSigned([DateTimeOffset]::UtcNow, [DateTimeOffset]::UtcNow.AddDays(1))
 
+    # Minimal one-shot HTTP server. Written in C# so it runs on a thread-pool thread without a PowerShell runspace,
+    # and with socket timeouts so a failing test cannot hang the run.
+    If (-not ('FakeEstServer' -as [Type])) {
+        Add-Type -TypeDefinition @'
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
+
+public static class FakeEstServer
+{
+    public static Task<string> RespondOnce(TcpListener listener, string statusLine, string body)
+    {
+        return Task.Run(() =>
+        {
+            using (TcpClient client = listener.AcceptTcpClient())
+            {
+                client.ReceiveTimeout = 10000;
+                client.SendTimeout = 10000;
+                NetworkStream stream = client.GetStream();
+                StreamReader reader = new StreamReader(stream, Encoding.ASCII);
+
+                string requestLine = reader.ReadLine();
+                int contentLength = 0;
+                string header;
+                while (!string.IsNullOrEmpty(header = reader.ReadLine()))
+                {
+                    if (header.StartsWith("Content-Length:", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        contentLength = int.Parse(header.Substring(15).Trim());
+                    }
+                }
+                char[] content = new char[contentLength];
+                int read = 0;
+                while (read < contentLength)
+                {
+                    int count = reader.Read(content, read, contentLength - read);
+                    if (count <= 0) { break; }
+                    read += count;
+                }
+
+                byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+                byte[] head = Encoding.ASCII.GetBytes(statusLine + "\r\nContent-Type: text/plain\r\nContent-Length: " + bodyBytes.Length + "\r\nConnection: close\r\n\r\n");
+                stream.Write(head, 0, head.Length);
+                stream.Write(bodyBytes, 0, bodyBytes.Length);
+                stream.Flush();
+                return requestLine;
+            }
+        });
+    }
+}
+'@
+    }
+
     Function Get-FreeTcpPort {
         $Listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
         $Listener.Start()
@@ -26,40 +80,21 @@ Describe "Invoke-ESTmTLSRequest" {
     }
 
     It "includes status code and response body for non-success responses" {
-        $Port = Get-FreeTcpPort
-        $Prefix = "http://127.0.0.1:$Port/"
-
-        $Server = Start-ThreadJob -ScriptBlock {
-            $Listener = [System.Net.HttpListener]::new()
-            $Listener.Prefixes.Add($using:Prefix)
-            $Listener.Start()
-            try {
-                $Context = $Listener.GetContext()
-                $Body = [System.Text.Encoding]::UTF8.GetBytes('Renewal is not allowed for this certificate type')
-                $Context.Response.StatusCode = 403
-                $Context.Response.OutputStream.Write($Body, 0, $Body.Length)
-                $Context.Response.Close()
-            } finally {
-                $Listener.Stop()
-            }
-        }
+        $Listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $Listener.Start()
+        $Port = $Listener.LocalEndpoint.Port
 
         try {
-            # Give the listener a moment to start
-            $Deadline = [DateTime]::UtcNow.AddSeconds(10)
-            do {
-                Start-Sleep -Milliseconds 100
-                $Client = [System.Net.Sockets.TcpClient]::new()
-                $Ready = $Client.ConnectAsync('127.0.0.1', $Port).Wait(200)
-                $Client.Dispose()
-            } until ($Ready -or [DateTime]::UtcNow -gt $Deadline)
+            $Server = [FakeEstServer]::RespondOnce($Listener, 'HTTP/1.1 403 Forbidden', 'Renewal is not allowed for this certificate type')
 
             {
-                Invoke-ESTmTLSRequest -Url $Prefix -Certificate $script:Certificate -Request 'csr'
+                Invoke-ESTmTLSRequest -Url "http://127.0.0.1:$Port" -Certificate $script:Certificate -Request 'csr'
             } | Should -Throw '*Status code: 403 (Forbidden)*Response: Renewal is not allowed for this certificate type*'
+
+            $Server.Wait(10000) | Should -BeTrue
+            $Server.Result | Should -BeLike 'POST /.well-known/est/simplereenroll *'
         } finally {
-            $Server | Wait-Job -Timeout 10 | Out-Null
-            $Server | Remove-Job -Force
+            $Listener.Stop()
         }
     }
 }
