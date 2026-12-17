@@ -137,7 +137,22 @@ Function Revoke-SCEPmanCertificate {
                 $null = Invoke-RestMethod -Uri $RequestUrl -Method Patch -Headers $Headers -Body $Body
                 Write-Output "$($MyInvocation.MyCommand): Certificate $Serial revoked successfully."
             } catch {
-                throw "$($MyInvocation.MyCommand): Failed to revoke certificate $Serial. Raw error: $($_)"
+                $ApiError = Get-SCEPmanApiError -ErrorRecord $_
+                $Prefix = "$($MyInvocation.MyCommand): Failed to revoke certificate $Serial."
+
+                Write-Verbose "$($MyInvocation.MyCommand): Revocation failed. Status code: $($ApiError.StatusCode). ApiErrorCode: $($ApiError.ApiErrorCode). ApiErrorMessage: $($ApiError.ApiErrorMessage)"
+
+                If ($ApiError.ApiErrorCode -eq 4711) {
+                    throw "$Prefix SCEPman Enterprise is required for the manage revocation API."
+                }
+
+                switch ($ApiError.StatusCode) {
+                    400 { throw "$Prefix Bad request. $($ApiError.Detail)" }
+                    401 { throw "$Prefix Unauthorized. Authentication failed. $($ApiError.Detail)" }
+                    403 { throw "$Prefix Forbidden. Access denied or license revoked. Verify the authenticated identity has the required SCEPman API permissions. $($ApiError.Detail)" }
+                    404 { throw "$Prefix Not found. Verify the serial number and that the URL points to the issuing SCEPman instance. $($ApiError.Detail)" }
+                    default { throw "$Prefix $($ApiError.Detail)" }
+                }
             }
         }
     }

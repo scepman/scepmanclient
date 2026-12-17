@@ -64,6 +64,6 @@ Function Save-PrivateKeyToFile {
         $FileContent = $PrivateKey.ExportPkcs8PrivateKeyPem()
     }
 
-    Set-Content -Path $FilePath -Value $FileContent
+    Write-RestrictedFile -FilePath $FilePath -Content ([System.Text.Encoding]::UTF8.GetBytes($FileContent + [Environment]::NewLine))
     Write-Verbose "$($MyInvocation.MyCommand): Successfully saved private key to $FilePath"
 }
