@@ -50,7 +50,7 @@ Function Invoke-SCEPRenewal {
     Try {
         $Response = $WebClient.UploadData($Uri, $SignedMessage)
     } Catch {
-        Throw "$($MyInvocation.MyCommand): SCEPRenewal failed on Uri $Uri with error: $($_.Exception.Message) - Please check the SCEP endpoints configuration"
+        Throw "$($MyInvocation.MyCommand): $(Get-SCEPRequestErrorMessage -ErrorRecord $_ -Operation 'SCEP renewal' -Uri $Uri -AuthFailureHint 'Verify the certificate is valid, not revoked and was issued by this SCEPman instance.')"
     }
 
 

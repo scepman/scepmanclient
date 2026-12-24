@@ -62,4 +62,17 @@ Describe "Revoke-SCEPmanCertificate" {
         $script:InvokeCalls[0].Body.revocationReason | Should -Be 0
         $script:InvokeCalls[1].Body.revocationReason | Should -Be 0
     }
+
+    It "reports status code and reason when the API returns an empty error body" {
+        Mock Invoke-RestMethod {
+            $Response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Forbidden)
+            $Exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new('Response status code does not indicate success: 403 (Forbidden).', $Response)
+            $ErrorRecord = [System.Management.Automation.ErrorRecord]::new($Exception, 'WebCmdletWebResponseException', 'InvalidOperation', $null)
+            $ErrorRecord.ErrorDetails = [System.Management.Automation.ErrorDetails]::new(' ')
+            throw $ErrorRecord
+        } -ModuleName SCEPmanClient
+
+        { Revoke-SCEPmanCertificate -Url "https://scepman.contoso.com" -SerialNumber "1A2B" -RevocationReason Unspecified } |
+            Should -Throw -ExpectedMessage '*Failed to revoke certificate 1A2B. Forbidden.*HTTP 403 - Response status code does not indicate success: 403 (Forbidden).'
+    }
 }
